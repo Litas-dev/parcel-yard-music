@@ -1,4 +1,4 @@
-name: Publish music pack v1.1.0
+name: Sync music root docs
 
 on:
   push:
@@ -10,74 +10,31 @@ permissions:
   contents: write
 
 jobs:
-  publish:
+  sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Download staged assets
+      - uses: actions/checkout@v4
+      - name: Download release assets and sync root docs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p assets
-          fetch_tmp() {
-            local page="$1" out="$2" name="$3"
-            local url
-            url=$(curl -sS -L "$page" | grep -oE "https://tmpfiles.org/dl/[^\"' ]+/${name}" | head -n 1)
-            test -n "$url"
-            echo "Downloading $name"
-            curl -fL --retry 5 --retry-delay 3 --max-time 900 -o "$out" "$url"
-          }
-          fetch_tmp "https://tmpfiles.org/wLAtGJiKJIys/musicv110-part_0.bin" "assets/part_0" "musicv110-part_0.bin"
-          fetch_tmp "https://tmpfiles.org/wDAsGOibJnvZ/musicv110-part_1.bin" "assets/part_1" "musicv110-part_1.bin"
-          fetch_tmp "https://tmpfiles.org/wsAVGIikJaRZ/musicv110-part_2.bin" "assets/part_2" "musicv110-part_2.bin"
-          fetch_tmp "https://tmpfiles.org/wBAVGNihJ3GX/musicv110-part_3.bin" "assets/part_3" "musicv110-part_3.bin"
-          fetch_tmp "https://tmpfiles.org/wIA5GxiIo120/music-manifest-v110.json" "assets/music-manifest.json" "music-manifest-v110.json"
-          fetch_tmp "https://tmpfiles.org/wZAjGKiooCsn/music-sha256sums-v110.txt" "assets/SHA256SUMS.txt" "music-sha256sums-v110.txt"
-          fetch_tmp "https://tmpfiles.org/wqAjGyiVoFk1/music-credits-v110.md" "assets/MUSIC_CREDITS.md" "music-credits-v110.md"
-          fetch_tmp "https://tmpfiles.org/wfAfGPikozmY/music-readme-v110.md" "assets/README.md" "music-readme-v110.md"
-      - name: Assemble and verify archive
-        run: |
-          set -euo pipefail
-          cat assets/part_0 assets/part_1 assets/part_2 assets/part_3 > assets/ParcelYard-Music-v1.1.0.zip
-          test "$(stat -c %s assets/ParcelYard-Music-v1.1.0.zip)" = "147254879"
-          echo "4a1602ad617d862a989614c13d9f20d8c055f8b188dcb442c56453914c565938  assets/ParcelYard-Music-v1.1.0.zip" | sha256sum -c -
+          gh release download music-v1.1.0 --repo "${{ github.repository }}" --pattern music-manifest.json --pattern SHA256SUMS.txt --pattern ParcelYard-Music-v1.1.0.zip --dir assets --clobber
           echo "a6b7e6bfa3a85d81368cacc97814e7117990c94d0fe56c94df9b53419ed94de9  assets/music-manifest.json" | sha256sum -c -
           echo "9b75c546dd2c202c74836210f77218aa3478cc8af8ebcafaeb62027bcdce757c  assets/SHA256SUMS.txt" | sha256sum -c -
+          echo "4a1602ad617d862a989614c13d9f20d8c055f8b188dcb442c56453914c565938  assets/ParcelYard-Music-v1.1.0.zip" | sha256sum -c -
+          unzip -p assets/ParcelYard-Music-v1.1.0.zip MUSIC_CREDITS.md > assets/MUSIC_CREDITS.md
+          unzip -p assets/ParcelYard-Music-v1.1.0.zip README.md > assets/README.md
           echo "90d70990ad242b32d9c690353ad8fc988fdaa125911c8c4ebe440493ace56476  assets/MUSIC_CREDITS.md" | sha256sum -c -
           echo "96999c79f302c5db861018fad8ce93397627620d671b08d86768c1a2c24c929a  assets/README.md" | sha256sum -c -
-          unzip -t assets/ParcelYard-Music-v1.1.0.zip > /dev/null
-          python3 -c "import json; m=json.load(open('assets/music-manifest.json')); assert m['version']=='1.1.0' and m['version_code']==2 and m['track_count']==60 and len(m['tracks'])==60 and m['license_summary']['cc_by_4_0_tracks']==43 and m['license_summary']['cc0_1_0_tracks']==17"
-      - name: Create release and upload assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-          gh release create music-v1.1.0 --repo "$REPO" --target main --title "Parcel Yard Radio - Music Pack v1.1.0" --notes "Parcel Yard Radio music pack 1.1.0. 60 instrumental tracks (30 new lofi tracks added): 43 x CC BY 4.0, 17 x CC0 1.0, all from the Free Music Archive and converted to level-matched OGG Vorbis. See MUSIC_CREDITS.md and LICENSES/ for full attribution and licence texts. Archive SHA-256: 4a1602ad617d862a989614c13d9f20d8c055f8b188dcb442c56453914c565938" --latest || gh release edit music-v1.1.0 --repo "$REPO" --title "Parcel Yard Radio - Music Pack v1.1.0" --notes "Parcel Yard Radio music pack 1.1.0. 60 instrumental tracks (30 new lofi tracks added): 43 x CC BY 4.0, 17 x CC0 1.0, all from the Free Music Archive and converted to level-matched OGG Vorbis. See MUSIC_CREDITS.md and LICENSES/ for full attribution and licence texts. Archive SHA-256: 4a1602ad617d862a989614c13d9f20d8c055f8b188dcb442c56453914c565938" --latest
-          for f in assets/ParcelYard-Music-v1.1.0.zip assets/music-manifest.json assets/SHA256SUMS.txt; do
-            name=$(basename "$f")
-            ok=0
-            for attempt in 1 2 3 4 5; do
-              if gh release upload music-v1.1.0 --repo "$REPO" "$f" --clobber; then ok=1; break; fi
-              sleep 15
-            done
-            echo "$name upload_ok=$ok"
-          done
-          verified=0
-          for attempt in 1 2 3 4 5 6; do
-            gh api "repos/$REPO/releases/tags/music-v1.1.0" > release.json || true
-            if python3 - <<'PY'
-          import json
-          d = json.load(open('release.json'))
-          assets = {a['name']: (a['size'], a.get('digest')) for a in d.get('assets', [])}
-          ok = assets.get('ParcelYard-Music-v1.1.0.zip') == (147254879, 'sha256:4a1602ad617d862a989614c13d9f20d8c055f8b188dcb442c56453914c565938') and assets.get('music-manifest.json') == (97281, 'sha256:a6b7e6bfa3a85d81368cacc97814e7117990c94d0fe56c94df9b53419ed94de9') and assets.get('SHA256SUMS.txt') == (180, 'sha256:9b75c546dd2c202c74836210f77218aa3478cc8af8ebcafaeb62027bcdce757c')
-          print('assets', assets, 'ok', ok)
-          raise SystemExit(0 if ok else 1)
-          PY
-            then
-              verified=1
-              break
-            fi
-            sleep 15
-          done
-          test "$verified" = "1"
-          gh release view music-v1.1.0 --repo "$REPO" --json tagName,isLatest,name
+          cp assets/music-manifest.json music-manifest.json
+          cp assets/SHA256SUMS.txt SHA256SUMS.txt
+          cp assets/MUSIC_CREDITS.md MUSIC_CREDITS.md
+          cp assets/README.md README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add music-manifest.json SHA256SUMS.txt MUSIC_CREDITS.md README.md
+          git commit -m "Sync music pack v1.1.0 root docs" || true
+          git push
